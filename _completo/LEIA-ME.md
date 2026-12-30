@@ -1,6 +1,6 @@
 # Painel de Execução 2026 — página completa (fonte)
 
-`formacoes-completo.html` é a **fonte** do Painel de Execução (5 abas, base v2 com avaliações e ausências).
+`formacoes-completo.html` é a **fonte** do Painel de Execução (6 abas, a primeira é o Resumo Geral; base v2 com avaliações e ausências).
 `formacoes.html` (raiz) é uma cópia idêntica, publicada no GitHub Pages. `painel-execucao-completo-elementor.html`
 é a mesma página no formato do Elementor.
 
