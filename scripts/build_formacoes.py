@@ -829,6 +829,111 @@ def avaliacao_mentorias_block(path, m):
 
 
 
+# --------------------------------------------------------------------------------------
+# RESUMO GERAL (aulas síncronas + workshops)
+# --------------------------------------------------------------------------------------
+CERT_TOTAL_INFORMADO = 398          # certificados (aulas + workshops) informados ao patrocinador
+HORAS_PRESENCIAL_POR_LOCALIDADE = 6  # encontro presencial: 6h por localidade (1 dia = 6h; 2 dias = 3h por dia)
+
+
+def _status_counts(df):
+    c = {k: int((df.status_g == k).sum()) for k in ['enviada', 'draft', 'aband_socio', 'aband_quest']}
+    return {'total': len(df), **c, 'nao_enviada': len(df) - c['enviada']}
+
+
+def resumo_geral_block(a, wi, res):
+    """Números consolidados de aulas síncronas + workshops. Pessoa = CPF válido (11 dígitos); sem CPF válido, usa o nome."""
+    A = a.copy()
+    A['pid'] = [c if isinstance(c, str) and len(c) == 11 else 'sem-cpf:' + n for c, n in zip(A.cpf, A.nm)]
+    A['cert_b'] = (A['CERTIFICADO'] == 'Sim')
+    W = wi.copy(); W['pid'] = W.cpf; W['cert_b'] = W['cert']
+    Ae, We = A[A.status_g == 'enviada'], W[W.status_g == 'enviada']
+    out = {}
+
+    # 1) inscrições
+    ia, iw = _status_counts(A), _status_counts(W)
+    tot = {k: ia[k] + iw[k] for k in ia}
+    out['inscricoes'] = {**tot, 'pct_enviadas': pct(tot['enviada'], tot['total']), 'aulas': ia, 'workshops': iw}
+
+    # 2) pessoas únicas (inscrições enviadas)
+    U = pd.concat([Ae[['pid', 'terr']].assign(mod='aulas'), We[['pid', 'terr']].assign(mod='workshops')], ignore_index=True)
+    g = U.groupby('pid').agg(terr=('terr', 'nunique'), mods=('mod', 'nunique'), n=('terr', 'size'))
+    pa, pw = Ae.pid.nunique(), We.pid.nunique()
+    wloc = We.groupby('pid')['Localidade'].nunique()
+    out['pessoas'] = {
+        'unicas_enviadas': len(g), 'so_aulas': pa - int((g.mods > 1).sum()), 'so_workshops': pw - int((g.mods > 1).sum()),
+        'aulas': pa, 'workshops': pw,
+        'mais_de_uma_modalidade': int((g.mods > 1).sum()),
+        'mais_de_um_territorio': int((g.terr > 1).sum()), 'em_2_territorios': int((g.terr == 2).sum()), 'em_3_territorios': int((g.terr >= 3).sum()),
+        'mais_de_um_territorio_e_modalidade': int(((g.terr > 1) & (g.mods > 1)).sum()),
+        'inscricoes_por_pessoa': {str(k): int(v) for k, v in g.n.value_counts().sort_index().items()},
+        'workshops_mais_de_uma_localidade': int((wloc > 1).sum()),
+        'sem_cpf_valido': int(g.index.to_series().str.startswith('sem-cpf').sum()),
+        'unicas_todas_inscricoes': int(pd.concat([A.pid, W.pid]).nunique()),
+        'pct_pessoas_com_mais_de_uma_inscricao': pct(int((g.n > 1).sum()), len(g)),
+    }
+    # certificação por grupo de modalidade (pessoa com ao menos um certificado em aulas ou workshops)
+    ca_p, cw_p = set(A[A.cert_b].pid), set(W[W.cert_b].pid)
+    sa, sw = set(Ae.pid), set(We.pid)
+    out['pessoas']['cert_por_grupo'] = {
+        k: {'n': len(s), 'cert': len(s & (ca_p | cw_p)), 'pct': pct(len(s & (ca_p | cw_p)), len(s))}
+        for k, s in [('so_aulas', sa - sw), ('so_workshops', sw - sa), ('ambas', sa & sw)]}
+    out['pessoas']['sem_nenhuma_enviada'] = int(len(set(A.pid) | set(W.pid)) - len(sa | sw))
+
+    # 3) certificados
+    wc = res['workshops']['inscricoes']['ALL']
+    ca, cw, cwe = int(A.cert_b.sum()), int(wc['certificados']), int(wc['certificados_enviadas'])
+    base_total = ca + cw
+    if base_total != CERT_TOTAL_INFORMADO:
+        print(f'AVISO: certificados pela base = {base_total}; ajuste manual para {CERT_TOTAL_INFORMADO} ({CERT_TOTAL_INFORMADO - base_total:+d})')
+    certp = set(A[A.cert_b].pid) | set(W[W.cert_b].pid)
+    out['certificados'] = {
+        'total': CERT_TOTAL_INFORMADO, 'aulas': ca, 'workshops': cw,
+        'so_inscricoes_enviadas': ca + cwe, 'em_registros_nao_enviados': cw - cwe,
+        'pessoas_certificadas': len(certp), 'pessoas_em_aulas_e_workshops': len(set(A[A.cert_b].pid) & set(W[W.cert_b].pid)),
+        'pessoas_workshops': int(W[W.cert_b].pid.nunique()), 'mentorias': res['mentorias']['cert_sim'],
+        'pct_das_enviadas': pct(CERT_TOTAL_INFORMADO, tot['enviada']),
+    }
+
+    # 4) horas
+    cargas = {t: res['aulas'][t]['carga_prevista_h'] for t in TERRS}
+    n_aulas = {t: res['aulas'][t]['aulas_com_registro'] for t in TERRS}
+    locs = res['workshops']['inscricoes']['por_localidade']
+    h_aulas = float(sum(cargas.values()))
+    h_pres = float(HORAS_PRESENCIAL_POR_LOCALIDADE * len(locs))
+    out['horas'] = {
+        'aulas': h_aulas, 'presencial': h_pres, 'total': h_aulas + h_pres,
+        'n_aulas': int(sum(n_aulas.values())), 'n_localidades': len(locs), 'n_encontros': res['workshops']['n_sessoes'],
+        'horas_por_localidade': HORAS_PRESENCIAL_POR_LOCALIDADE,
+        'horas_aluno_aulas': res['aulas']['ALL']['horas_aluno'], 'horas_aluno_mentorias': res['mentorias']['horas_total'],
+        'por_territorio': {t: {'aulas': cargas[t], 'n_aulas': n_aulas[t], 'localidades': sum(1 for x in locs if x['uf'] == t),
+                               'presencial': float(HORAS_PRESENCIAL_POR_LOCALIDADE * sum(1 for x in locs if x['uf'] == t))} for t in TERRS},
+    }
+
+    # 5) por território
+    porT = {}
+    for t in TERRS:
+        at, wt = A[A.terr == t], W[W.terr == t]
+        ate, wte = at[at.status_g == 'enviada'], wt[wt.status_g == 'enviada']
+        ut = pd.concat([ate.pid, wte.pid])
+        porT[t] = {'inscricoes': len(at) + len(wt), 'enviadas': len(ate) + len(wte), 'nao_enviadas': len(at) + len(wt) - len(ate) - len(wte),
+                   'aulas_inscricoes': len(at), 'aulas_enviadas': len(ate), 'workshops_inscricoes': len(wt), 'workshops_enviadas': len(wte),
+                   'pessoas': int(ut.nunique()), 'pessoas_aulas': int(ate.pid.nunique()), 'pessoas_workshops': int(wte.pid.nunique()),
+                   'cert_aulas': int(at.cert_b.sum()), 'cert_workshops': int(wt[wt.cert_b].drop_duplicates(['pid', 'Localidade']).shape[0])}
+        porT[t]['cert_total'] = porT[t]['cert_aulas'] + porT[t]['cert_workshops']
+    out['por_territorio'] = porT
+
+    # 6) perfil das pessoas únicas (aulas e workshops)
+    ap = person_table(Ae)
+    wp = person_table(We).copy()
+    wp['idade_calc'] = wp.apply(age_at, axis=1)
+    comb = pd.concat([ap, wp[~wp.pid.isin(set(ap.pid))]], ignore_index=True)
+    pdm, _ = perfil_demografico(comb, 'ALL')
+    out['perfil'] = {'n': len(comb), 'demo': {k: pdm['demo'][k] for k in ['genero', 'raca', 'idade_mediana', 'pcd', 'pessoas_povos_tradicionais']},
+                     'ind': pdm['ind'], 'acessibilidade': pdm['acessibilidade']}
+    return out
+
+
 def build(args):
     a, planned = load_aulas(args.exec)
     db = pd.read_excel(args.db, sheet_name='DB_Inscritos')
@@ -1035,6 +1140,9 @@ def build(args):
     fm = {}
     for c in apart: fm.setdefault(c, set()).add('aulas')
     for c in wcert: fm.setdefault(c, set()).add('workshops')
+    # certificados de workshop sem CPF válido (pessoa identificada pelo nome): contam como ativas, mas não cruzam com outros formatos
+    wcert_sem_cpf = set(wi[wi.cert & (wi.cpf.str.len() != 11)].cpf)
+    for c in wcert_sem_cpf: fm.setdefault(c, set()).add('workshops')
     for c in mact: fm.setdefault(c, set()).add('mentorias')
     from collections import Counter
     nform = Counter(len(v) for v in fm.values())
@@ -1042,7 +1150,7 @@ def build(args):
                                  'aulas_workshops': sum(1 for v in fm.values() if {'aulas', 'workshops'} <= v),
                                  'aulas_mentorias': sum(1 for v in fm.values() if {'aulas', 'mentorias'} <= v),
                                  'workshops_mentorias': sum(1 for v in fm.values() if {'workshops', 'mentorias'} <= v),
-                                 'sem_cpf_valido_workshops': int(wp.cpf.str.startswith('sem-cpf').sum())}
+                                 'sem_cpf_valido_workshops': int(wp.cpf.str.startswith('sem-cpf').sum()), 'sem_cpf_certificadas': len(wcert_sem_cpf)}
     # perfil das pessoas por número de formatos (equidade)
     allp = pd.concat([ap_env[['cpf', 'Gênero', 'Cor/Raça']], wp[['cpf', 'Gênero', 'Cor/Raça']].loc[wp.cpf.str.len() == 11], 
                       loc[['db_cpf', 'gen', 'raca']].rename(columns={'db_cpf': 'cpf', 'gen': 'Gênero', 'raca': 'Cor/Raça'})]).dropna(subset=['cpf']).drop_duplicates('cpf')
@@ -1091,6 +1199,7 @@ def build(args):
         }
     tr['territorio'] = terr
     res['trilha'] = tr
+    res['resumo'] = resumo_geral_block(a, wi, res)
     res['qualidade'] = {
         'aulas_cpfs_duplicados_mesmo_territorio': res['aulas']['cpfs_duplicados_no_mesmo_territorio'],
         'aulas_idade_na_enviadas': res['aulas']['idade_na']['enviadas'],

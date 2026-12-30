@@ -91,8 +91,8 @@ ser alteradas sem nova orientação de identidade visual.
 Painel das formações executadas, no mesmo design do painel de inscrições. Desde a base v2
 (novembro/2026, bases completas nos 5 territórios) a **versão completa é a publicada**:
 
-- `_completo/formacoes-completo.html` — página completa (5 abas: Aulas Síncronas, Workshops, Mentorias,
-  Trilha do Participante, Relatório Institucional), fonte da verdade do painel. Cada formato traz as seções
+- `_completo/formacoes-completo.html` — página completa (6 abas: **Resumo Geral**, Aulas Síncronas, Workshops,
+  Mentorias, Trilha do Participante, Relatório Institucional), fonte da verdade do painel. Cada formato traz as seções
   Inscrições/participação, **Avaliação** e **Ausências e motivos**; o Relatório inclui o cruzamento
   ausências × avaliações e o plano de ações corretivas.
 - `formacoes.html` (raiz) — **cópia idêntica** da página completa (`cp _completo/formacoes-completo.html formacoes.html`).
@@ -113,6 +113,14 @@ Painel das formações executadas, no mesmo design do painel de inscrições. De
   2. `cp _completo/formacoes-completo.html formacoes.html`
   3. `python3 scripts/gerar_elementor_execucao.py formacoes.html wordpress/painel-execucao-2026-elementor.html`
   4. Opcional: `python3 scripts/gerar_elementor_execucao.py _completo/formacoes-completo.html _completo/painel-execucao-completo-elementor.html`
+- **Resumo Geral (aba inicial, bloco `resumo` do JSON):** soma de aulas síncronas + workshops. *Total de inscrições* = todos os
+  registros, qualquer status; *enviadas* = Status `enviada`; *não enviadas* = demais (draft e abandonadas); *pessoas únicas* = CPF
+  válido entre as enviadas (sem CPF válido, nome normalizado: 16 registros de workshops). Território = UF (workshops: prefixo da
+  Localidade). **Certificados** = certificados marcados nas bases (aulas 128 + workshops 270 = 398); só com status `enviada` seriam 395
+  (3 certificados de workshop estão em registros `draft`). O valor informado ao patrocinador (398) está na constante
+  `CERT_TOTAL_INFORMADO` de `scripts/build_formacoes.py`; o script avisa se a base deixar de bater com ele. Os 22 certificados das
+  mentorias ficam fora desse total. **Horas:** aulas = soma da carga por território (12h × 5 = 60h); presencial = 6h por localidade
+  (`HORAS_PRESENCIAL_POR_LOCALIDADE`) × 10 localidades = 60h; total 120h. Workshops não têm horas por pessoa na base.
 - **Texto narrativo:** os números do texto vêm do JSON (`data-v`; `data-d` = denominador, para %),
   mas a interpretação (insights, relatório, plano de ações, citações) está escrita à mão no HTML — revisar a cada atualização.
 - **Aulas síncronas (v2):** todos os territórios têm presença. Participação = ao menos 1 aula; certificado = coluna
